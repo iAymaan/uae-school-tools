@@ -4,6 +4,8 @@ Build editable Arabic and English messages from notes you enter in each language
 
 أنشئ مسودات عربية وإنجليزية بقوالب محلية قابلة للتعديل.
 
+Choose a formal letter or short WhatsApp template. Each language uses its own notes. Copy or download the draft and send it yourself; the tool does not send anything.
+
 ## Run locally
 
 Run `docker compose up` and open `http://localhost:8000`. You can also run `python3 -m http.server 8000` from this directory. Open one project at a time on the default port.
