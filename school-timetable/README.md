@@ -4,6 +4,8 @@ A browser-based constraint solver for weekly and Ramadan timetables. Export Exce
 
 مولّد جداول أسبوعية ورمضانية يعمل في المتصفح ويصدر Excel وCSV ونسخة طباعة وملف JSON للبدلاء.
 
+Short Friday is configured separately for regular and Ramadan schedules. Select the last Friday period or choose Same as other days. Additional breaks still apply and the solver never trims required teaching hours.
+
 ## Run locally
 
 Run `docker compose up` and open `http://localhost:8000`. You can also run `python3 -m http.server 8000` from this directory. Open one project at a time on the default port.

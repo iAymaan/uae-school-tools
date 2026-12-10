@@ -1,5 +1,6 @@
 import {$, t, lang, e, shell, icon, panel, btn, field, area, select, stat, days, table, csv, parseCSV, save, status, statusLine} from './ui.js';
 import {demo,modes,dayCount} from './demo.js';
+import {fridayIsClosed,blockedSlots} from './friday.js';
 import {solve as solveSync} from './solver.js';
 import {sheetRows,workbookBlob} from './workbook.js';
 
@@ -10,7 +11,10 @@ const meta={
   sections:[['result','calendar','الجدول الأسبوعي','Weekly timetable'],['school','school','بيانات المدرسة','School details'],['setup','settings','إعدادات الحصص','Period settings'],['data','list','المعلمون والمواد','Teachers and subjects']]
 };
 const label=(item)=>t(item?.ar,item?.en)||item?.en||item?.ar||'';
-const config=structuredClone(modes);
+const config=Object.fromEntries(Object.entries(modes).map(([mode,current])=>[mode,{
+  ...current, fridayLast:4, blocked:current.blocked.filter(slot=>!/^4:[4-9]$/.test(slot))
+}]));
+const solverConfig=()=>({...config[mode],blocked:blockedSlots(config[mode])});
 const school={ar:'مدرسة السدر النموذجية',en:'Al Sidr Model School',addressAr:'دبي، الإمارات العربية المتحدة',addressEn:'Dubai, United Arab Emirates',principalAr:'أحمد سالم المنصوري',principalEn:'Ahmed Salem Al Mansoori',titleAr:'',titleEn:'',curriculum:'MOE',signature:true};
 const schemas={
   teachers:['id','ar','en','skills','unavailable'],
@@ -23,7 +27,7 @@ const names={teachers:['المعلمون','Teachers'], subjects:['المواد',
 const curricula=['MOE','British','American','IB','CBSE','Other'];
 const colors=['#6349d2','#086d9e','#16785e','#a45b12','#934399','#3f55a6','#b04052'];
 let mode='regular', selected='7a', activeData='plan', data=structuredClone(demo);
-let solutions={regular:solveSync({...data,...modes.regular,days:dayCount})};
+let solutions={regular:solveSync({...data,...solverConfig(),days:dayCount})};
 let draft=entries(data), message='', failed=false, running=false;
 function entries(source) {
   return Object.fromEntries(Object.entries(schemas).map(([key,columns])=>[key,
@@ -81,9 +85,10 @@ function time(period) {
 function result() {
   const solution=solutions[mode];
   if (solution?.status!=='ok') return `<p class="hint note">${t('اضغط توليد الجدول بعد مراجعة الإعدادات.','Review the settings and generate a timetable.')}</p>`;
-  const {periods,blocked}=config[mode];
+  const {periods,blocked,fridayLast}=config[mode];
   const rows=Array.from({length:periods},(_,p)=>{
     const cells=days().map((_,d)=>{
+      if (fridayIsClosed(d,p,fridayLast)) return `<td><div class="break">${t('انتهى دوام الجمعة','Friday school day ended')}</div></td>`;
       if (blocked.includes(`${d}:${p}`)) return `<td><div class="break">${t('صلاة / توقف','Prayer / break')}</div></td>`;
       const current=solution.lessons.find((lesson)=>lesson.day===d&&lesson.period===p&&lesson.group===selected);
       if (!current) return '<td class="empty-cell">—</td>';
@@ -97,7 +102,7 @@ function result() {
 function render() {
   const current=config[mode];
   const solution=solutions[mode];
-  const settings=`<div class="fields">${field('start',t('بداية اليوم','Day start'),current.start,'time')}${field('duration',t('مدة الحصة بالدقائق','Minutes per period'),current.duration,'number','min="10" max="120"')}${field('periods',t('عدد الحصص في اليوم','Periods per day'),current.periods,'number','min="1" max="10"')}${field('blocked',t('فترات الصلاة والتوقف','Prayer and break slots'),current.blocked.join(' '))}</div><p class="hint">${t('اكتب اليوم:الحصة بدايةً من صفر. مثل 4:3 لحجب الحصة الرابعة يوم الجمعة.','Use zero-based day:period. For example, 4:3 blocks Friday’s fourth period.')}</p><div class="actions">${btn('apply-periods',t('حفظ إعدادات الفترة','Save period settings'),'check')}</div>`;
+  const settings=`<div class="fields">${field('start',t('بداية اليوم','Day start'),current.start,'time')}${field('duration',t('مدة الحصة بالدقائق','Minutes per period'),current.duration,'number','min="10" max="120"')}${field('periods',t('عدد الحصص في اليوم','Periods per day'),current.periods,'number','min="1" max="10"')}${select('friday-last',t('الجمعة المختصرة','Short Friday'),[[0,t('مثل باقي الأيام','Same as other days')],...Array.from({length:10},(_,i)=>[i+1,t(`حتى الحصة ${i+1}`,`Ends after period ${i+1}`)])],current.fridayLast)}${field('blocked',t('فترات الصلاة والتوقف','Prayer and break slots'),current.blocked.join(' '))}</div><p class="hint">${t('الجمعة المختصرة تمنع الجدولة بعد الحصة المحددة دون تغيير عدد الحصص المطلوبة. اكتب فترات التوقف الإضافية بصيغة اليوم:الحصة بدايةً من صفر.','Short Friday blocks later periods without reducing required lessons. Enter additional breaks as zero-based day:period.')}</p><div class="actions">${btn('apply-periods',t('حفظ إعدادات الفترة','Save period settings'),'check')}</div>`;
   const attributes=[
     ['ar','اسم المدرسة بالعربية','School name (Arabic)'],['en','اسم المدرسة بالإنجليزية','School name (English)'],
     ['addressAr','العنوان بالعربية','Address (Arabic)'],['addressEn','العنوان بالإنجليزية','Address (English)'],
@@ -124,7 +129,7 @@ function render() {
   status(message,failed);
 }
 function solve() {
-  const request={...data,...config[mode],days:dayCount};
+  const request={...data,...solverConfig(),days:dayCount};
   return new Promise((resolve,reject)=>{
     const worker=new Worker('./worker.js',{type:'module'});
     worker.onmessage=({data})=>{worker.terminate();resolve(data);};
@@ -171,13 +176,14 @@ shell(meta,render,{
   'apply-periods':async()=>{
     if (running) return;
     const start=$('start').value, duration=Number($('duration').value), periods=Number($('periods').value);
+    const fridayLast=Number($('friday-last').value);
     const blocked=$('blocked').value.trim().split(/\s+/).filter(Boolean);
     const [hour,minute]=start.split(':').map(Number);
-    if (!start || !Number.isInteger(duration)||duration<10||duration>120||!Number.isInteger(periods)||periods<1||periods>10||hour*60+minute+duration*periods>=1440||blocked.some((slot)=>!/^[0-4]:[0-9]$/.test(slot)||Number(slot.at(-1))>=periods)) {
+    if (!start || !Number.isInteger(duration)||duration<10||duration>120||!Number.isInteger(periods)||periods<1||periods>10||!Number.isInteger(fridayLast)||fridayLast<0||fridayLast>periods||hour*60+minute+duration*periods>=1440||blocked.some((slot)=>!/^[0-4]:[0-9]$/.test(slot)||Number(slot.at(-1))>=periods)) {
       $('result').scrollIntoView();
       throw Error(t('راجع وقت البداية وعدد الحصص ومدتها وفترات التوقف.','Check the start time, period count, timing, and break slots.'));
     }
-    config[mode]={start,duration,periods,blocked:[...new Set(blocked)]};
+    config[mode]={start,duration,periods,fridayLast,blocked:[...new Set(blocked)]};
     delete solutions[mode];
     await generate();
   },
